@@ -124,11 +124,28 @@ def _read_int(path):
         return None
 
 
+def host_memory_total():
+    """ Host RAM in bytes from /proc/meminfo (what a container without a limit can use), or None """
+    try:
+        for line in _read(os.path.join(PROC_ROOT, "meminfo")).splitlines():
+            if line.startswith("MemTotal:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 def container_totals():
     """ Container memory from cgroup v2; any unreadable field is None """
     base = _cgroup_base()
     used = _read_int(os.path.join(base, "memory.current"))
     limit = _read_int(os.path.join(base, "memory.max"))
+    host_total = host_memory_total()
+    # No cgroup limit, or one above the host's RAM, means the host's RAM is the real ceiling.
+    limit_source = "cgroup"
+    if limit is None or (host_total and limit > host_total):
+        limit = host_total
+        limit_source = "host" if host_total else None
     #
     used_net = None
     if used is not None:
@@ -157,6 +174,7 @@ def container_totals():
         "used_bytes": used,
         "used_net_bytes": used_net,
         "limit_bytes": limit,
+        "limit_source": limit_source,
         "pressure_avg10": pressure,
     }
 

@@ -55,16 +55,54 @@ def test_container_totals(tm):
     (cg / "memory.stat").write_text("anon 500\ninactive_file 100\nslab_reclaimable 50\n")
     (cg / "memory.pressure").write_text(
         "some avg10=1.25 avg60=0.50 avg300=0.10 total=1\nfull avg10=0.75 avg60=0 avg300=0 total=1\n")
+    (proc / "meminfo").write_text("MemTotal:       32768000 kB\nMemFree: 1 kB\n")
     assert module.container_totals() == {
-        "used_bytes": 1000, "used_net_bytes": 850, "limit_bytes": 4000, "pressure_avg10": 1.25}
+        "used_bytes": 1000, "used_net_bytes": 850, "limit_bytes": 4000, "limit_source": "cgroup",
+        "pressure_avg10": 1.25}
 
 
-def test_container_totals_unlimited_and_missing(tm):
+def test_container_totals_missing_files(tm):
     module, _, cg = tm
     (cg / "memory.max").write_text("max\n")
     totals = module.container_totals()
-    assert totals["limit_bytes"] is None
+    # no meminfo either: nothing to fall back to
+    assert totals["limit_bytes"] is None and totals["limit_source"] is None
     assert totals["used_bytes"] is None and totals["pressure_avg10"] is None
+
+
+def _unlimited(tm, max_value, mem_kb="33554432"):
+    module, proc, cg = tm
+    (proc / "self").mkdir(exist_ok=True)
+    (proc / "self" / "cgroup").write_text("0::/\n")
+    (cg / "memory.current").write_text("2000\n")
+    (cg / "memory.max").write_text(max_value)
+    (proc / "meminfo").write_text(f"MemTotal:       {mem_kb} kB\nMemFree:   5 kB\n")
+    return module
+
+
+def test_no_cgroup_limit_falls_back_to_host_ram(tm):
+    # container without a limit (as on dev): the host's RAM is the ceiling, like `docker stats` shows
+    module = _unlimited(tm, "max\n")
+    totals = module.container_totals()
+    assert totals["limit_bytes"] == 33554432 * 1024
+    assert totals["limit_source"] == "host"
+
+
+def test_cgroup_limit_above_host_ram_is_capped_to_host_ram(tm):
+    module = _unlimited(tm, str(1 << 60) + "\n")
+    totals = module.container_totals()
+    assert totals["limit_bytes"] == 33554432 * 1024 and totals["limit_source"] == "host"
+
+
+def test_cgroup_limit_below_host_ram_wins(tm):
+    module = _unlimited(tm, str(8 * 1024 ** 3) + "\n")
+    totals = module.container_totals()
+    assert totals["limit_bytes"] == 8 * 1024 ** 3 and totals["limit_source"] == "cgroup"
+
+
+def test_host_memory_total_unreadable(tm):
+    module, _, _ = tm
+    assert module.host_memory_total() is None
 
 
 def test_warn_tracker_logs_once_and_rearms_after_prune(load_tool):
