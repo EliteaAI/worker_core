@@ -1,6 +1,6 @@
 {
   "name": "Worker: core",
-  "version": "0.16",
+  "version": "0.17",
   "depends_on": [],
   "init_after": []
 }
