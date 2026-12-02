@@ -236,6 +236,7 @@ class Module(module.ModuleModel):  # pylint: disable=R0902
         # Stack dump: wired here, not via @web.init(), since it needs event_node started
         stack_dump.install_fork_hook()
         self.event_node.subscribe("task_dump_request", self.stack_dump_event_request)
+        self.task_memory_reporter_start()
         # Enable-switches
         self.preloaded_models_enabled = self.descriptor.config.get("preloaded_models_enabled", True)
         self.external_models_enabled = self.descriptor.config.get("external_models_enabled", True)
@@ -449,6 +450,7 @@ class Module(module.ModuleModel):  # pylint: disable=R0902
         self.task_node_heavy.stop()
         self.task_node_preload.stop()
         # Stack dump
+        self.task_memory_reporter_stop()
         self.event_node.unsubscribe("task_dump_request", self.stack_dump_event_request)
         # Bootstrap
         self.event_node.unsubscribe("bootstrap_runtime_update", self.i2p_bootstrap_runtime_update)
